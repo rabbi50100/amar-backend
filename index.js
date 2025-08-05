@@ -1,61 +1,59 @@
 
 const express = require('express');
-const cors = require('cors'); // CORS প্যাকেজ ইমপোর্ট করা হয়েছে
-const fbdl = require('fb-downloader-scrapper'); // ফেসবুক ডাউনলোডার প্যাকেজ
+const cors = require('cors');
+const YoutubeDlWrap = require('youtube-dl-wrap'); // নতুন এবং শক্তিশালী প্যাকেজ
 
 const app = express();
-const port = process.env.PORT || 3000; // Replit সাধারণত নিজে পোর্ট সেট করে, তবে এটি রাখা ভালো
+const port = process.env.PORT || 3000;
+const youtubeDlWrap = new YoutubeDlWrap(); // প্যাকেজটি ব্যবহারের জন্য প্রস্তুত করা হচ্ছে
 
-// --- মিডলওয়্যার (Middleware) ---
-// CORS চালু করা হয়েছে যাতে আপনার Netlify সাইট Replit সার্ভারের সাথে কথা বলতে পারে
-app.use(cors()); 
+app.use(cors());
+app.use(express.json());
 
-// ইনকামিং রিকোয়েস্টের বডিকে JSON হিসেবে পড়ার জন্য
-app.use(express.json()); 
+// সার্ভার চালু আছে কিনা তা পরীক্ষা করার জন্য একটি GET রুট
+app.get('/', (req, res) => {
+    res.send('Facebook Downloader API (v2) is running!');
+});
 
-
-// --- মূল API রুট ---
-// আপনার ফ্রন্টএন্ড এই ঠিকানাতেই POST রিকোয়েস্ট পাঠাবে
+// মূল POST রুট
 app.post('/', async (req, res) => {
-    // ফ্রন্টএন্ড থেকে পাঠানো JSON বডি থেকে 'url' কী-এর ভ্যালু নেওয়া হচ্ছে
-    const { url } = req.body; 
+    const { url } = req.body;
 
-    // যদি কোনো URL না পাঠানো হয়, তাহলে একটি এরর মেসেজ পাঠানো হচ্ছে
     if (!url) {
-        return res.status(400).json({ 
-            success: false,
-            error: 'No URL provided. অনুগ্রহ করে একটি ফেসবুক ভিডিও লিংক দিন।' 
-        });
+        return res.status(400).json({ success: false, error: 'No URL provided.' });
     }
 
     try {
-        // fbdl প্যাকেজ ব্যবহার করে ভিডিওর তথ্য (লিংক, টাইটেল ইত্যাদি) আনা হচ্ছে
-        const result = await fbdl.getInfo(url);
+        // নতুন প্যাকেজ ব্যবহার করে ভিডিওর সব তথ্য আনা হচ্ছে
+        const metadata = await youtubeDlWrap.getVideoInfo(url);
 
-        // যদি প্যাকেজটি কোনো এরর দেয়, তাহলে সেটি জানানো হবে
-        if (result.error) {
-            throw new Error(result.error);
-        }
-
-        // সবকিছু ঠিক থাকলে, সফলভাবে ভিডিওর তথ্যগুলো JSON ফরম্যাটে পাঠানো হচ্ছে
-        res.status(200).json({
+        // ফ্রন্টএন্ডের জন্য ডেটা সাজানো হচ্ছে
+        const responseData = {
             success: true,
-            title: result.title,
-            thumbnail: result.thumbnail,
-            formats: result.download // এখানে ভিডিওর বিভিন্ন কোয়ালিটির ডাউনলোড লিংক থাকবে
-        });
+            title: metadata.title,
+            thumbnail: metadata.thumbnail,
+            formats: metadata.formats
+                // শুধুমাত্র দরকারি ভিডিও ফরম্যাটগুলো ফিল্টার করা হচ্ছে
+                .filter(f => f.url && f.vcodec !== 'none' && (f.format_note === 'SD' || f.format_note === 'HD' || f.height >= 360))
+                .map(f => ({
+                    // SD, HD বা 720p, 360p - এভাবে কোয়ালিটি দেখানো হচ্ছে
+                    resolution: f.format_note || `${f.height}p`,
+                    url: f.url
+                }))
+        };
+        
+        // সফলভাবে ডেটা পাঠানো হচ্ছে
+        res.status(200).json(responseData);
 
     } catch (error) {
-        // উপরের কোনো ধাপে সমস্যা হলে, সার্ভার একটি সাধারণ এরর মেসেজ পাঠাবে
-        console.error('Download Error:', error);
-        res.status(500).json({ 
+        console.error('YTDL Error:', error);
+        res.status(500).json({
             success: false,
-            error: 'ভিডিও প্রসেস করতে সমস্যা হয়েছে। দয়া করে লিংকটি পরীক্ষা করুন অথবা পরে আবার চেষ্টা করুন।' 
+            error: 'ভিডিও প্রসেস করতে গুরুতর সমস্যা হয়েছে। টুলটি হয়তো ফেসবুকের বর্তমান সিস্টেমের সাথে কাজ করছে না অথবা এটি একটি প্রাইভেট ভিডিও।'
         });
     }
 });
 
-// সার্ভার চালু করার জন্য
 app.listen(port, '0.0.0.0', () => {
-    console.log(`Server is listening on port ${port}`);
+    console.log(`Server (v2) is running on port ${port}`);
 });
