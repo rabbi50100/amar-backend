@@ -1,44 +1,61 @@
 
-// এই কোডটি আপনার রান্নাঘরের মত কাজ করবে
 const express = require('express');
-const YTDlpWrap = require('yt-dlp-wrap').default;
-const cors = require('cors');
+const cors = require('cors'); // CORS প্যাকেজ ইমপোর্ট করা হয়েছে
+const fbdl = require('fb-downloader-scrapper'); // ফেসবুক ডাউনলোডার প্যাকেজ
 
 const app = express();
-const port = process.env.PORT || 3000;
+const port = process.env.PORT || 3000; // Replit সাধারণত নিজে পোর্ট সেট করে, তবে এটি রাখা ভালো
 
-app.use(cors()); // এটি আপনার ফ্রন্টএন্ড ও ব্যাকএন্ডকে নিজেদের মধ্যে কথা বলতে সাহায্য করে
-app.use(express.json());
+// --- মিডলওয়্যার (Middleware) ---
+// CORS চালু করা হয়েছে যাতে আপনার Netlify সাইট Replit সার্ভারের সাথে কথা বলতে পারে
+app.use(cors()); 
 
-const ytDlpWrap = new YTDlpWrap();
+// ইনকামিং রিকোয়েস্টের বডিকে JSON হিসেবে পড়ার জন্য
+app.use(express.json()); 
 
-// কেউ সার্ভারে আসলে তাকে স্বাগতম জানানোর জন্য
-app.get('/', (req, res) => {
-    res.send('আমার ব্যাকএন্ড সার্ভার সঠিকভাবে চলছে!');
-});
 
-// আসল কাজ করার জন্য API এন্ডপয়েন্ট
-app.post('/api/getVideoInfo', async (req, res) => {
-    const videoURL = req.body.url; // ফ্রন্টএন্ড থেকে পাঠানো ভিডিও লিংক
-    if (!videoURL) {
-        return res.status(400).json({ error: 'দয়া করে ভিডিওর লিংক দিন' });
+// --- মূল API রুট ---
+// আপনার ফ্রন্টএন্ড এই ঠিকানাতেই POST রিকোয়েস্ট পাঠাবে
+app.post('/', async (req, res) => {
+    // ফ্রন্টএন্ড থেকে পাঠানো JSON বডি থেকে 'url' কী-এর ভ্যালু নেওয়া হচ্ছে
+    const { url } = req.body; 
+
+    // যদি কোনো URL না পাঠানো হয়, তাহলে একটি এরর মেসেজ পাঠানো হচ্ছে
+    if (!url) {
+        return res.status(400).json({ 
+            success: false,
+            error: 'No URL provided. অনুগ্রহ করে একটি ফেসবুক ভিডিও লিংক দিন।' 
+        });
     }
+
     try {
-        // yt-dlp ব্যবহার করে ভিডিওর তথ্য বের করা হচ্ছে
-        const metadata = await ytDlpWrap.getVideoInfo(videoURL);
-        
-        // ফ্রন্টএন্ডে পাঠানোর জন্য ডেটা সাজানো হচ্ছে
-        const responseData = {
-            title: metadata.title,
-            thumbnail: metadata.thumbnail,
-            formats: metadata.formats.map(f => ({ url: f.url, resolution: f.resolution, ext: f.ext }))
-        };
-        res.json(responseData);
+        // fbdl প্যাকেজ ব্যবহার করে ভিডিওর তথ্য (লিংক, টাইটেল ইত্যাদি) আনা হচ্ছে
+        const result = await fbdl.getInfo(url);
+
+        // যদি প্যাকেজটি কোনো এরর দেয়, তাহলে সেটি জানানো হবে
+        if (result.error) {
+            throw new Error(result.error);
+        }
+
+        // সবকিছু ঠিক থাকলে, সফলভাবে ভিডিওর তথ্যগুলো JSON ফরম্যাটে পাঠানো হচ্ছে
+        res.status(200).json({
+            success: true,
+            title: result.title,
+            thumbnail: result.thumbnail,
+            formats: result.download // এখানে ভিডিওর বিভিন্ন কোয়ালিটির ডাউনলোড লিংক থাকবে
+        });
+
     } catch (error) {
-        res.status(500).json({ error: 'ভিডিওর তথ্য আনা সম্ভব হয়নি। লিংকটি প্রাইভেট অথবা ভুল হতে পারে।' });
+        // উপরের কোনো ধাপে সমস্যা হলে, সার্ভার একটি সাধারণ এরর মেসেজ পাঠাবে
+        console.error('Download Error:', error);
+        res.status(500).json({ 
+            success: false,
+            error: 'ভিডিও প্রসেস করতে সমস্যা হয়েছে। দয়া করে লিংকটি পরীক্ষা করুন অথবা পরে আবার চেষ্টা করুন।' 
+        });
     }
 });
 
-app.listen(port, () => {
-    console.log(`সার্ভার ${port} পোর্টে চালু হয়েছে`);
+// সার্ভার চালু করার জন্য
+app.listen(port, '0.0.0.0', () => {
+    console.log(`Server is listening on port ${port}`);
 });
