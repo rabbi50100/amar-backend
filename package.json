@@ -13,6 +13,7 @@
     "@types/node": "^22.13.11",
     "cors": "^2.8.5",
     "express": "^5.1.0",
+    "fb-downloader-scrapper": "^3.0.1",
     "yt-dlp-wrap": "^2.3.12"
   }
 }
